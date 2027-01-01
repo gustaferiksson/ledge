@@ -84,7 +84,7 @@ extension FileGrid: NSCollectionViewDelegate {
     }
 
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
-        if operation == .delete { shelf.trash(dragged) }
+        if operation == .delete { shelf.trash(dragged) } else if operation != [] { shelf.takeOut(dragged) }
         dragged = []
     }
 }

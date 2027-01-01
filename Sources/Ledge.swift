@@ -13,7 +13,10 @@ final class Ledge {
 
     static let headerHeight: CGFloat = 36
     static let margin: CGFloat = 20
+    // Three files wide.
+    private static let topWidth: CGFloat = 308
     private static let gap: CGFloat = 8
+    private static let dockLabel = CGSize(width: 76, height: 40)
 
     let screen: NSScreen
     let place: Place
@@ -22,7 +25,7 @@ final class Ledge {
     private(set) var isTargeted = false
     private(set) var isResting = true
     @ObservationIgnored let grid: FileGrid
-    @ObservationIgnored private let panel = OverlayPanel(level: .statusBar)
+    @ObservationIgnored private let panel = OverlayPanel()
     @ObservationIgnored private var closeTask: Task<Void, Never>?
     @ObservationIgnored var isDragOnScreen = false {
         didSet {
@@ -57,13 +60,13 @@ final class Ledge {
 
     func size(in phase: Phase) -> CGSize {
         guard let notch else {
-            if case .menuBar = place, phase != .open { return CGSize(width: 168, height: 44) }
-            return CGSize(width: 520, height: Self.headerHeight + FileGrid.height)
+            guard case .menuBar = place else { return CGSize(width: 520, height: Self.headerHeight + FileGrid.height) }
+            return phase == .open ? CGSize(width: Self.topWidth, height: Self.headerHeight + FileGrid.height) : CGSize(width: 168, height: 44)
         }
         return switch phase {
         case .idle: notch
         case .waiting: CGSize(width: notch.width + 72, height: notch.height + 40)
-        case .open: CGSize(width: max(560, notch.width + 360), height: max(Self.headerHeight, notch.height) + FileGrid.height)
+        case .open: CGSize(width: max(Self.topWidth, notch.width + 112), height: max(Self.headerHeight, notch.height) + FileGrid.height)
         }
     }
 
@@ -138,9 +141,9 @@ final class Ledge {
             return CGRect(x: frame.midX - size.width / 2, y: visible.maxY - Self.gap - size.height, width: size.width, height: size.height).insetBy(dx: -Self.margin, dy: -Self.margin)
         case .dock(let tile, let edge):
             let origin = switch edge {
-            case .bottom: CGPoint(x: tile.midX - size.width / 2, y: tile.maxY + Self.gap)
-            case .left: CGPoint(x: tile.maxX + Self.gap, y: tile.midY - size.height / 2)
-            case .right: CGPoint(x: tile.minX - Self.gap - size.width, y: tile.midY - size.height / 2)
+            case .bottom: CGPoint(x: tile.midX - size.width / 2, y: tile.maxY + Self.dockLabel.height)
+            case .left: CGPoint(x: tile.maxX + Self.dockLabel.width, y: tile.midY - size.height / 2)
+            case .right: CGPoint(x: tile.minX - Self.dockLabel.width - size.width, y: tile.midY - size.height / 2)
             }
             return CGRect(
                 x: min(max(origin.x, frame.minX + Self.gap), frame.maxX - Self.gap - size.width),

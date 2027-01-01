@@ -30,15 +30,15 @@ struct LedgeView: View {
             HStack(spacing: 12) {
                 status
                 Spacer(minLength: ledge.notch?.width ?? 0)
-                Button("Clear") { shelf.trash(shelf.files) }
+                Button("Clear", systemImage: "trash") { shelf.trash(shelf.files) }
                     .disabled(shelf.files.isEmpty)
                     .help("Move everything to the Trash")
                 Button("Settings", systemImage: "gearshape", action: showSettingsWindow)
-                    .labelStyle(.iconOnly)
             }
+            .labelStyle(.iconOnly)
             .buttonStyle(.plain)
             .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 20)
+            .padding(.horizontal, ledge.notch == nil ? 20 : 14)
             .frame(height: max(Ledge.headerHeight, ledge.notch?.height ?? 0))
 
             FileGridView(grid: ledge.grid)
@@ -58,15 +58,17 @@ struct LedgeView: View {
         if shelf.incomingCount > 0 {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text("Adding \(shelf.incomingCount)…")
+                Text(ledge.notch == nil ? "Adding \(shelf.incomingCount)…" : "\(shelf.incomingCount)")
             }
         } else if let problem = shelf.problem {
-            Text(problem)
+            Group {
+                if ledge.notch == nil { Text(problem) } else { Image(systemName: "exclamationmark.triangle.fill") }
+            }
                 .foregroundStyle(.orange)
                 .lineLimit(1)
                 .help(problem)
         } else {
-            Text(shelf.files.count == 1 ? "1 item" : "\(shelf.files.count) items")
+            Text(ledge.notch != nil ? "\(shelf.files.count)" : shelf.files.count == 1 ? "1 item" : "\(shelf.files.count) items")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }

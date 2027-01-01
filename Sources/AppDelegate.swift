@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let updater = AppUpdater()
     private let shelf = Shelf()
     private lazy var ledges = LedgeController(shelf: shelf)
+    private lazy var dockZone = DockZone(shelf: shelf)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -22,14 +23,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ledges.start()
         updater.start()
         Task { await emptyOldFiles() }
-        Task { [ledges] in
-            for await isOn in Observations({ AppSettings.shared.showInDock }) { ledges.showDockTile(isOn) }
+        Task { [dockZone] in
+            for await isOn in Observations({ AppSettings.shared.showInDock }) {
+                if isOn { await dockZone.show() } else { dockZone.hide() }
+            }
         }
         offerDropZoneInDock()
-        guard !UserDefaults.standard.bool(forKey: "hasLaunched") else { return }
-
+        let isFirstLaunch = !UserDefaults.standard.bool(forKey: "hasLaunched")
         UserDefaults.standard.set(true, forKey: "hasLaunched")
-        ledges.openAtMouse()
+        if isFirstLaunch || UserDefaults.standard.bool(forKey: "openShelf") { ledges.openAtMouse() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -44,7 +46,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        shelf.trashTakenOut()
+        dockZone.quitHalves()
         updater.installOnQuit()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { await shelf.copyIn(urls) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -53,7 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func offerDropZoneInDock() {
-        guard !AppSettings.shared.showInDock, !UserDefaults.standard.bool(forKey: "hasOfferedDock") else { return }
+        guard !AppSettings.shared.showInDock, !UserDefaults.standard.bool(forKey: "hasOfferedDock"),
+              // macOS runs a fresh download from a folder that changes at every launch.
+              !Bundle.main.bundlePath.contains("/AppTranslocation/")
+        else { return }
         UserDefaults.standard.set(true, forKey: "hasOfferedDock")
         let alert = NSAlert()
         alert.messageText = "Add a drop zone to the Dock?"

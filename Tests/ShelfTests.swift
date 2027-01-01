@@ -73,4 +73,45 @@ final class ShelfTests: XCTestCase {
         shelf.trashFiles(addedBefore: .now.addingTimeInterval(-60))
         XCTAssertEqual(shelf.files.map(\.lastPathComponent), ["old.txt"])
     }
+
+    func testTakenOutFileLeavesTheShelfButStaysOnDiskUntilItIsTrashed() async throws {
+        let shelf = Shelf(root: root)
+        try shelf.open()
+        let source = root.appending(path: "a.txt")
+        try Data("a".utf8).write(to: source)
+        await shelf.copyIn([source])
+        let file = try XCTUnwrap(shelf.files.first)
+
+        shelf.takeOut([file])
+        XCTAssertEqual(shelf.files, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+
+        await shelf.copyIn([file])
+        XCTAssertEqual(shelf.files.map(\.lastPathComponent), ["a.txt"])
+
+        shelf.takeOut([file])
+        shelf.trashTakenOut()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testFilesAddedOrEditedAfterATakeOutAreNotTrashed() async throws {
+        let shelf = Shelf(root: root)
+        try shelf.open()
+        let moved = source.appending(path: "moved.txt"), edited = source.appending(path: "edited.txt")
+        for file in [moved, edited] { try Data("old".utf8).write(to: file) }
+        await shelf.copyIn([moved, edited])
+        let files = shelf.files
+        let movedFile = try XCTUnwrap(files.first { $0.lastPathComponent == "moved.txt" })
+        let editedFile = try XCTUnwrap(files.first { $0.lastPathComponent == "edited.txt" })
+
+        try FileManager.default.removeItem(at: movedFile)
+        shelf.takeOut(files)
+        await shelf.copyIn([moved])
+        XCTAssertEqual(shelf.files.map(\.lastPathComponent), ["moved.txt"])
+
+        try await Task.sleep(for: .milliseconds(20))
+        try Data("new".utf8).write(to: editedFile)
+        shelf.trashTakenOut()
+        XCTAssertEqual(Set(shelf.files.map(\.lastPathComponent)), ["moved.txt", "edited.txt"])
+    }
 }

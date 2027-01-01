@@ -5,7 +5,7 @@ final class LedgeController {
     private let shelf: Shelf
     private var ledges: [Ledge] = []
     private var dockLedge: Ledge?
-    private lazy var dockTile = DockTile(shelf: shelf) { [weak self] in self?.toggleDockLedge(at: $0, $1) }
+    private var wasDockLedgeOpenAtMouseDown = false
     private var mouseMonitor: Any?
     private var screenObserver: NSObjectProtocol?
     private var dragTask: Task<Void, Never>?
@@ -26,21 +26,19 @@ final class LedgeController {
         }
     }
 
-    func showDockTile(_ isOn: Bool) {
-        if isOn { dockTile.start() } else { dockTile.stop() }
-    }
-
     func openAtMouse() {
-        ledge(at: NSEvent.mouseLocation)?.open()
-    }
-
-    private func toggleDockLedge(at tile: CGRect, _ dock: Dock) {
-        if let dockLedge, dockLedge.phase == .open {
-            dockLedge.close()
+        let mouse = NSEvent.mouseLocation
+        guard AppSettings.shared.showInDock, let dock = Dock.current(), dock.frame.insetBy(dx: -10, dy: -10).contains(mouse) else {
+            ledge(at: mouse)?.open()
             return
         }
+        // The click that gets here has already closed it.
+        guard !wasDockLedgeOpenAtMouseDown else { return }
+        let icon = dock.edge == .bottom
+            ? CGRect(x: mouse.x, y: dock.frame.minY, width: 0, height: dock.frame.height)
+            : CGRect(x: dock.frame.minX, y: mouse.y, width: dock.frame.width, height: 0)
         dockLedge?.remove()
-        dockLedge = Ledge(screen: dock.screen, place: .dock(tile, dock.edge), shelf: shelf)
+        dockLedge = Ledge(screen: dock.screen, place: .dock(icon, dock.edge), shelf: shelf)
         dockLedge?.open()
     }
 
@@ -57,6 +55,7 @@ final class LedgeController {
         let pasteboard = NSPasteboard(name: .drag)
         if type != .leftMouseDragged {
             changeCountAtMouseDown = pasteboard.changeCount
+            wasDockLedgeOpenAtMouseDown = dockLedge?.phase == .open
             ledges.forEach { $0.close() }
             dockLedge?.close()
             return
