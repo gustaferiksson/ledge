@@ -50,6 +50,7 @@ targets:
     sources:
       - path: Tests
       - path: Sources/Shelf.swift
+      - path: Sources/DockMetrics.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.gustaf.Ledge.Tests

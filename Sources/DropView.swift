@@ -8,7 +8,11 @@ final class DropView: NSView {
     var onTargeted: (Bool) -> Void = { _ in }
     var onHover: () -> Void = {}
     var onClick: (() -> Void)?
+    var onMove: (CGSize) -> Void = { _ in }
+    var onMoveEnd: () -> Void = {}
     private let shelf: Shelf
+    private var mouseDownAt = NSPoint.zero
+    private var isMoving = false
 
     init(shelf: Shelf, content: some View) {
         self.shelf = shelf
@@ -34,8 +38,19 @@ final class DropView: NSView {
         onHover()
     }
 
+    override func mouseDown(with event: NSEvent) {
+        mouseDownAt = NSEvent.mouseLocation
+        isMoving = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let distance = CGSize(width: NSEvent.mouseLocation.x - mouseDownAt.x, height: NSEvent.mouseLocation.y - mouseDownAt.y)
+        isMoving = isMoving || hypot(distance.width, distance.height) > 4
+        if isMoving { onMove(distance) }
+    }
+
     override func mouseUp(with event: NSEvent) {
-        onClick?()
+        if isMoving { onMoveEnd() } else { onClick?() }
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {

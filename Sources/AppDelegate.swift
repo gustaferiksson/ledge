@@ -23,11 +23,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updater.start()
         Task { await emptyOldFiles() }
         Task { [ledges] in
-            for await isOn in Observations({ AppSettings.shared.showByDock }) { ledges.showDockTile(isOn) }
+            for await isOn in Observations({ AppSettings.shared.showInDock }) { ledges.showDockTile(isOn) }
         }
         guard !UserDefaults.standard.bool(forKey: "hasLaunched") else { return }
 
         UserDefaults.standard.set(true, forKey: "hasLaunched")
+        offerDropZoneInDock()
         ledges.openAtMouse()
     }
 
@@ -49,6 +50,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         ledges.openAtMouse()
         return false
+    }
+
+    private func offerDropZoneInDock() {
+        guard !AppSettings.shared.showInDock else { return }
+        let alert = NSAlert()
+        alert.messageText = "Add a drop zone to the Dock?"
+        alert.informativeText = "It takes the space of two icons, and you can drag it where you want it. The Dock restarts to make room."
+        alert.addButton(withTitle: "Add to Dock")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate()
+        AppSettings.shared.showInDock = alert.runModal() == .alertFirstButtonReturn
     }
 
     private func emptyOldFiles() async {

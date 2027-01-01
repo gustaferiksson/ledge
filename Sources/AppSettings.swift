@@ -17,14 +17,13 @@ final class AppSettings {
     @ObservationIgnored private let store: UserDefaults
 
     var showAtTop: Bool { didSet { store.set(showAtTop, forKey: "showAtTop") } }
-    var showByDock: Bool { didSet { store.set(showByDock, forKey: "showByDock") } }
+    var showInDock = DockGap.index != nil { didSet { showInDock ? DockGap.add() : DockGap.remove() } }
     var daysUntilTrash: Int { didSet { store.set(daysUntilTrash, forKey: "daysUntilTrash") } }
 
     init(store: UserDefaults) {
-        store.register(defaults: ["showAtTop": true, "showByDock": true, "daysUntilTrash": 7])
+        store.register(defaults: ["showAtTop": true, "daysUntilTrash": 7])
         self.store = store
         showAtTop = store.bool(forKey: "showAtTop")
-        showByDock = store.bool(forKey: "showByDock")
         daysUntilTrash = store.integer(forKey: "daysUntilTrash")
     }
 }

@@ -47,9 +47,9 @@ struct GeneralSettings: View {
                     Text("At the top of the screen")
                     Text("Shows when you drag a file. Point at the notch to see your files.")
                 }
-                Toggle(isOn: $settings.showByDock) {
-                    Text("Beside the Dock")
-                    Text("Shows and hides with the Dock. Click it to see your files.")
+                Toggle(isOn: $settings.showInDock) {
+                    Text("In the Dock")
+                    Text("Click it to see your files, or drag it to move it. The Dock restarts when you add, move or remove it.")
                 }
             } header: {
                 Text("Drop Zones")
