@@ -17,7 +17,7 @@ final class AppSettings {
     @ObservationIgnored private let store: UserDefaults
 
     var showAtTop: Bool { didSet { store.set(showAtTop, forKey: "showAtTop") } }
-    var showInDock = DockGap.tilesBefore != nil { didSet { showInDock ? DockGap.add() : DockGap.remove() } }
+    var showInDock = DockZone.isInDock
     var daysUntilTrash: Int { didSet { store.set(daysUntilTrash, forKey: "daysUntilTrash") } }
 
     init(store: UserDefaults) {

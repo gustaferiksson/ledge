@@ -1,14 +1,14 @@
 import AppKit
 
 final class OverlayPanel: NSPanel {
-    convenience init(level: NSWindow.Level) {
+    convenience init() {
         self.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
-        self.level = level
+        level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
     }
 

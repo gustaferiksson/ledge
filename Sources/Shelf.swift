@@ -11,6 +11,7 @@ final class Shelf {
     @ObservationIgnored private let staging: URL
     @ObservationIgnored private let promiseQueue = OperationQueue()
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
+    @ObservationIgnored private var takenOut: [String: Date] = [:]
 
     init(root: URL = .applicationSupportDirectory.appending(path: "Ledge")) {
         folder = root.appending(path: "Files", directoryHint: .isDirectory)
@@ -35,6 +36,8 @@ final class Shelf {
 
     func copyIn(_ urls: [URL]) async {
         let sources = urls.filter { $0.deletingLastPathComponent().standardizedFileURL != folder.standardizedFileURL }
+        for url in Set(urls).subtracting(sources) { takenOut[url.lastPathComponent] = nil }
+        reload()
         problem = nil
         incomingCount += sources.count
         for source in sources {
@@ -77,6 +80,26 @@ final class Shelf {
         reload()
     }
 
+    // The app that got a file may not read it until later, such as when a form is sent.
+    func takeOut(_ urls: [URL]) {
+        let now = Date.now
+        for url in urls { takenOut[url.lastPathComponent] = now }
+        reload()
+        Task {
+            try? await Task.sleep(for: .seconds(60 * 60))
+            trashTakenOut(by: now)
+        }
+    }
+
+    // Files edited since they were taken out go back on the shelf.
+    func trashTakenOut(by date: Date = .now) {
+        let due = takenOut.filter { $0.value <= date }
+        takenOut = takenOut.filter { $0.value > date }
+        trash(due.map { (folder.appending(path: $0), $1) }.filter { url, taken in
+            (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { $0 <= taken } ?? false
+        }.map(\.0))
+    }
+
     func trashFiles(addedBefore date: Date) {
         let expired = files.filter { Self.dateAdded($0).map { $0 < date } ?? false }
         if !expired.isEmpty { trash(expired) }
@@ -94,8 +117,10 @@ final class Shelf {
 
     private func reload() {
         let contents = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.addedToDirectoryDateKey])) ?? []
+        let names = Set(contents.map(\.lastPathComponent))
+        takenOut = takenOut.filter { names.contains($0.key) }
         files = contents
-            .filter { $0.lastPathComponent != ".DS_Store" }
+            .filter { $0.lastPathComponent != ".DS_Store" && takenOut[$0.lastPathComponent] == nil }
             .map { ($0, Self.dateAdded($0) ?? .distantPast) }
             .sorted { $0.1 > $1.1 }
             .map(\.0)

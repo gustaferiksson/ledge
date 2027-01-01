@@ -23,7 +23,7 @@ Ledge keeps its own copy of everything you drop, so the original stays where it 
 | **Notch** | Opens around the notch when you drag a file to it, or when you point at it. Screens without a notch get a glass drop zone below the menu bar. |
 | **Dock** | A drop zone inside the Dock, two icons wide, with your latest files and a count. Click it to see them all, or drag it to move it. The Dock restarts when you add, move or remove it, so remove it before you delete Ledge. |
 | **Photos** | Takes photos straight from the Photos app, and files from browsers and Mail. |
-| **Files** | Double-click to open, right-click to show in Finder or move to the Trash. |
+| **Files** | Drag a file out and it leaves Ledge. Double-click to open, right-click to show in Finder or move to the Trash. |
 | **Cleanup** | Moves files to the Trash after a week. Change it to a day, a month or never. |
 | **Settings** | Launch at login, the two drop zones, cleanup and updates. Open Ledge again and click the gear to get there. |
 | **Updates** | Checks GitHub Releases at launch and installs new versions in place. |
