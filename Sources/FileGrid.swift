@@ -3,11 +3,12 @@ import SwiftUI
 
 @MainActor
 final class FileGrid: NSObject {
-    static let height: CGFloat = 132
+    static let columns = 3
     private static let itemSize = CGSize(width: 92, height: 108)
+    private static let spacing: CGFloat = 4
     private static let itemID = NSUserInterfaceItemIdentifier("file")
 
-    let scrollView = NSScrollView()
+    let scrollView: NSScrollView = ShelfScrollView()
     private(set) var isMenuOpen = false
     private let shelf: Shelf
     private let collectionView = ShelfCollectionView()
@@ -22,10 +23,10 @@ final class FileGrid: NSObject {
         self.shelf = shelf
         super.init()
         let layout = NSCollectionViewFlowLayout()
-        layout.scrollDirection = .horizontal
         layout.itemSize = Self.itemSize
-        layout.minimumLineSpacing = 4
-        layout.sectionInset = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+        layout.minimumLineSpacing = Self.spacing
+        layout.minimumInteritemSpacing = Self.spacing
+        layout.sectionInset = NSEdgeInsets(top: Self.spacing, left: Self.spacing, bottom: Self.spacing, right: Self.spacing)
         collectionView.collectionViewLayout = layout
         collectionView.register(FileItem.self, forItemWithIdentifier: Self.itemID)
         collectionView.isSelectable = true
@@ -41,9 +42,8 @@ final class FileGrid: NSObject {
         collectionView.menu = menu
 
         scrollView.documentView = collectionView
-        scrollView.drawsBackground = false
-        scrollView.hasHorizontalScroller = true
         scrollView.scrollerStyle = .overlay
+        scrollView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = false
 
         Task { [weak self, shelf] in
@@ -55,6 +55,13 @@ final class FileGrid: NSObject {
                 dataSource.apply(snapshot, animatingDifferences: scrollView.window?.isVisible == true)
             }
         }
+    }
+
+    static func size(rows: Int) -> CGSize {
+        CGSize(
+            width: CGFloat(columns) * (itemSize.width + spacing) + spacing,
+            height: CGFloat(rows) * (itemSize.height + spacing) + spacing
+        )
     }
 
     private var selection: [URL] {
@@ -84,7 +91,12 @@ extension FileGrid: NSCollectionViewDelegate {
     }
 
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
-        if operation == .delete { shelf.trash(dragged) } else if operation != [] { shelf.takeOut(dragged) }
+        switch operation {
+        case .delete: shelf.trash(dragged)
+        // Finder moves the file itself, unless a file with that name is in the way and the user stops it.
+        case [], .move: break
+        default: shelf.takeOut(dragged)
+        }
         dragged = []
     }
 }
@@ -115,6 +127,14 @@ struct FileGridView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView { grid.scrollView }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {}
+}
+
+private final class ShelfScrollView: NSScrollView {
+    // AppKit sets this again when a mouse is connected, and a legacy scroll bar takes the third column's space.
+    override var scrollerStyle: NSScroller.Style {
+        get { super.scrollerStyle }
+        set { super.scrollerStyle = .overlay }
+    }
 }
 
 private final class ShelfCollectionView: NSCollectionView {

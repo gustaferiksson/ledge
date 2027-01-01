@@ -4,69 +4,56 @@ import SwiftUI
 @MainActor @Observable
 final class Ledge {
     enum Phase {
-        case idle, waiting, open
-    }
-
-    enum Place {
-        case notch(CGSize), menuBar, dock(CGRect, Dock.Edge)
+        case hidden, tab, drop, open
     }
 
     static let headerHeight: CGFloat = 36
     static let margin: CGFloat = 20
-    // Three files wide.
-    private static let topWidth: CGFloat = 308
-    private static let gap: CGFloat = 8
-    private static let dockLabel = CGSize(width: 76, height: 40)
+    static let gridPadding: CGFloat = 8
+    private static let screenGap: CGFloat = 12
 
     let screen: NSScreen
-    let place: Place
     let shelf: Shelf
-    private(set) var phase = Phase.idle
+    private(set) var phase = Phase.hidden
     private(set) var isTargeted = false
-    private(set) var isResting = true
     @ObservationIgnored let grid: FileGrid
     @ObservationIgnored private let panel = OverlayPanel()
+    @ObservationIgnored private var hoverTask: Task<Void, Never>?
     @ObservationIgnored private var closeTask: Task<Void, Never>?
+    @ObservationIgnored private var shelfTask: Task<Void, Never>?
+    @ObservationIgnored private var confirmTask: Task<Void, Never>?
+    @ObservationIgnored private var mustLeaveFirst = false
     @ObservationIgnored var isDragOnScreen = false {
         didSet {
             guard isDragOnScreen != oldValue, phase != .open else { return }
-            move(to: isDragOnScreen ? .waiting : .idle)
+            move(to: restingPhase)
         }
     }
 
-    init(screen: NSScreen, place: Place, shelf: Shelf) {
+    init(screen: NSScreen, shelf: Shelf) {
         self.screen = screen
         self.shelf = shelf
-        self.place = place
         grid = FileGrid(shelf: shelf)
-        if notch != nil { panel.appearance = NSAppearance(named: .darkAqua) }
         let content = DropView(shelf: shelf, content: LedgeView(ledge: self, shelf: shelf))
-        content.acceptsDrops = { [weak self] in AppSettings.shared.showAtTop || self?.phase == .open }
-        content.onTargeted = { [weak self] isTargeted in
-            self?.isTargeted = isTargeted
-            if isTargeted { self?.open() }
-        }
-        content.onHover = { [weak self] in
-            Task { await self?.openOnHover() }
-        }
+        content.onTargeted = { [weak self] in self?.isTargeted = $0 }
+        content.onDrop = { [weak self] in self?.confirmDrop() }
+        content.onHover = { [weak self] in self?.startHover() }
         panel.contentView = content
+        shelfTask = Task { [weak self] in
+            for await _ in Observations({ shelf.files.count }) {
+                if self?.phase == .open { self?.move(to: .open) }
+            }
+        }
         settle()
     }
 
-    var notch: CGSize? {
-        if case .notch(let size) = place { return size }
-        return nil
-    }
+    var trailingGap: CGFloat { phase == .open || phase == .drop ? Self.screenGap : 0 }
 
-    func size(in phase: Phase) -> CGSize {
-        guard let notch else {
-            guard case .menuBar = place else { return CGSize(width: 520, height: Self.headerHeight + FileGrid.height) }
-            return phase == .open ? CGSize(width: Self.topWidth, height: Self.headerHeight + FileGrid.height) : CGSize(width: 168, height: 44)
-        }
-        return switch phase {
-        case .idle: notch
-        case .waiting: CGSize(width: notch.width + 72, height: notch.height + 40)
-        case .open: CGSize(width: max(Self.topWidth, notch.width + 112), height: max(Self.headerHeight, notch.height) + FileGrid.height)
+    func mouseMoved() {
+        if !isMouseInside {
+            mustLeaveFirst = false
+        } else if phase == .hidden {
+            startHover()
         }
     }
 
@@ -76,26 +63,76 @@ final class Ledge {
         closeTask = Task { await closeWhenMouseLeaves() }
     }
 
-    func openOnHover() async {
-        try? await Task.sleep(for: .milliseconds(150))
-        guard notch != nil, AppSettings.shared.showAtTop, phase == .idle, NSEvent.pressedMouseButtons == 0, isMouseInside else { return }
-        open()
-    }
-
     func close() {
         guard phase == .open else { return }
         closeTask?.cancel()
-        move(to: isDragOnScreen ? .waiting : .idle)
+        move(to: restingPhase)
     }
 
     func remove() {
+        hoverTask?.cancel()
         closeTask?.cancel()
+        shelfTask?.cancel()
+        confirmTask?.cancel()
         panel.close()
         panel.contentView = nil
     }
 
+    private var restingPhase: Phase {
+        isDragOnScreen ? .drop : confirmTask != nil ? .tab : .hidden
+    }
+
+    private var hotEdge: CGRect {
+        CGRect(x: screen.visibleFrame.maxX - 2, y: screen.visibleFrame.minY + Self.margin, width: 2, height: 160)
+    }
+
     private var isMouseInside: Bool {
-        panel.frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+        let size = size(in: phase), width = size.width + trailingGap
+        let visible = CGRect(x: screen.visibleFrame.maxX - width, y: screen.visibleFrame.minY + Self.margin, width: width, height: size.height)
+        return (phase == .hidden ? hotEdge : visible.insetBy(dx: -4, dy: -4)).contains(NSEvent.mouseLocation)
+    }
+
+    func size(in phase: Phase) -> CGSize {
+        switch phase {
+        case .hidden, .tab: return CGSize(width: 52, height: 76)
+        case .drop: return CGSize(width: 132, height: 132)
+        case .open:
+            let rows = min(max((shelf.files.count + FileGrid.columns - 1) / FileGrid.columns, 1), 3)
+            let grid = FileGrid.size(rows: rows)
+            return CGSize(width: grid.width + Self.gridPadding * 2, height: Self.headerHeight + grid.height + Self.gridPadding)
+        }
+    }
+
+    private func startHover() {
+        guard hoverTask == nil else { return }
+        hoverTask = Task { await openOnHover() }
+    }
+
+    private func confirmDrop() {
+        mustLeaveFirst = true
+        confirmTask?.cancel()
+        confirmTask = Task {
+            repeat { try? await Task.sleep(for: .milliseconds(200)) } while shelf.incomingCount > 0 && !Task.isCancelled
+            try? await Task.sleep(for: .seconds(shelf.problem == nil ? 1.5 : 6))
+            guard !Task.isCancelled else { return }
+            confirmTask = nil
+            if phase == .tab { move(to: .hidden) }
+        }
+        if phase == .hidden { move(to: .tab) }
+    }
+
+    private func openOnHover() async {
+        defer { hoverTask = nil }
+        while phase == .hidden || phase == .tab, (phase == .hidden ? hotEdge : panel.frame).contains(NSEvent.mouseLocation) {
+            let wasInside = isMouseInside
+            try? await Task.sleep(for: .milliseconds(wasInside ? 150 : 50))
+            guard !Task.isCancelled else { return }
+            if !isMouseInside {
+                mustLeaveFirst = false
+            } else if wasInside, !mustLeaveFirst, NSEvent.pressedMouseButtons == 0 {
+                open()
+            }
+        }
     }
 
     private func closeWhenMouseLeaves() async {
@@ -113,11 +150,10 @@ final class Ledge {
     }
 
     private func move(to next: Phase) {
-        isResting = false
         panel.setFrame(panel.frame.union(frame(in: next)), display: true)
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
-        withAnimation(.spring(duration: next == .idle ? 0.35 : 0.45, bounce: next == .idle ? 0 : 0.15)) {
+        withAnimation(.spring(duration: 0.4, bounce: next == .hidden || next == .tab ? 0 : 0.15)) {
             phase = next
         } completion: { [weak self] in
             if self?.phase == next { self?.settle() }
@@ -125,38 +161,13 @@ final class Ledge {
     }
 
     private func settle() {
-        isResting = phase == .idle
         panel.setFrame(frame(in: phase), display: true)
-        if phase != .idle || notch != nil { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
+        if phase == .hidden { panel.orderOut(nil) }
     }
 
     private func frame(in phase: Phase) -> CGRect {
         let size = size(in: phase)
-        let frame = screen.frame, visible = screen.visibleFrame
-        switch place {
-        case .notch:
-            let margin = phase == .idle ? 0 : Self.margin
-            return CGRect(x: frame.midX - size.width / 2 - margin, y: frame.maxY - size.height - margin, width: size.width + margin * 2, height: size.height + margin)
-        case .menuBar:
-            return CGRect(x: frame.midX - size.width / 2, y: visible.maxY - Self.gap - size.height, width: size.width, height: size.height).insetBy(dx: -Self.margin, dy: -Self.margin)
-        case .dock(let tile, let edge):
-            let origin = switch edge {
-            case .bottom: CGPoint(x: tile.midX - size.width / 2, y: tile.maxY + Self.dockLabel.height)
-            case .left: CGPoint(x: tile.maxX + Self.dockLabel.width, y: tile.midY - size.height / 2)
-            case .right: CGPoint(x: tile.minX - Self.dockLabel.width - size.width, y: tile.midY - size.height / 2)
-            }
-            return CGRect(
-                x: min(max(origin.x, frame.minX + Self.gap), frame.maxX - Self.gap - size.width),
-                y: min(max(origin.y, frame.minY + Self.gap), frame.maxY - Self.gap - size.height),
-                width: size.width, height: size.height
-            ).insetBy(dx: -Self.margin, dy: -Self.margin)
-        }
-    }
-}
-
-extension NSScreen {
-    var notchSize: CGSize? {
-        guard let left = auxiliaryTopLeftArea, let right = auxiliaryTopRightArea else { return nil }
-        return CGSize(width: right.minX - left.maxX, height: safeAreaInsets.top)
+        let width = size.width + Self.margin + Self.screenGap
+        return CGRect(x: screen.visibleFrame.maxX - width, y: screen.visibleFrame.minY, width: width, height: size.height + Self.margin * 2)
     }
 }

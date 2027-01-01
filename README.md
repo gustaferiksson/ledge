@@ -6,7 +6,7 @@
 
 **A place to drop files for a while.**
 
-Keeps files you only need for a moment in the notch and the Dock instead of on your desktop.
+Keeps files you only need for a moment at the lower right edge of your screen instead of on your desktop.
 
 [Download](https://github.com/gustaferiksson/ledge/releases/latest) · [Install with Homebrew](#install) · Requires macOS 26
 
@@ -14,18 +14,17 @@ Keeps files you only need for a moment in the notch and the Dock instead of on y
 
 ## What it does
 
-Start dragging a file and a drop zone appears at the top of the screen. Drop the file there, carry on, and drag it out again where you need it.
+Start dragging a file and a drop zone slides in at the lower right of the screen. Drop the file there, carry on, and drag it out again where you need it. The rest of the time nothing shows.
 
 Ledge keeps its own copy of everything you drop, so the original stays where it was. It has no menu bar icon.
 
 | | |
 |---|---|
-| **Notch** | Opens around the notch when you drag a file to it, or when you point at it. Screens without a notch get a glass drop zone below the menu bar. |
-| **Dock** | A drop zone inside the Dock, two icons wide, with your latest files and a count. Click it to see them all, or drag it to move it. The Dock restarts when you add, move or remove it, so remove it before you delete Ledge. |
+| **Edge** | Push the mouse against the lower right edge of the screen to see your files, or open Ledge again. They slide away when you leave. |
 | **Photos** | Takes photos straight from the Photos app, and files from browsers and Mail. |
 | **Files** | Drag a file out and it leaves Ledge. Double-click to open, right-click to show in Finder or move to the Trash. |
 | **Cleanup** | Moves files to the Trash after a week. Change it to a day, a month or never. |
-| **Settings** | Launch at login, the two drop zones, cleanup and updates. Open Ledge again and click the gear to get there. |
+| **Settings** | Launch at login, cleanup and updates. Click the gear above your files. |
 | **Updates** | Checks GitHub Releases at launch and installs new versions in place. |
 
 Your files are in `~/Library/Application Support/Ledge/Files`.
