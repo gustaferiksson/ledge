@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: gustaferiksson/macos-release/.github/workflows/release.yml@92d20b15353cbb58e9807d7ae25d513f2b866678 # main, cask push retry
+    secrets: inherit
+    with:
+      # AppUpdater downloads Ledge-<version>.zip, and the shared workflow names the zip after `name`.
+      name: Ledge
+      app: dist/Ledge.app
+      cask: ledge
+      runner: xcode-27
+      signed_by_build: true
+      build: |
+        brew install xcodegen
+        CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM=82K3YC8HVF \
+          MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" ./build.sh
