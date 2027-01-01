@@ -17,6 +17,11 @@ final class DockMetricsTests: XCTestCase {
         }
     }
 
+    func testSpacingInALongDockWithSmallIcons() {
+        let metrics = DockMetrics(length: 1124, tileSize: 32, knownTiles: 32, separators: 2)
+        XCTAssertEqual(metrics.spacing, 34, accuracy: 0.35)
+    }
+
     func testSpacingInASqueezedDock() {
         let metrics = DockMetrics(length: 2462, tileSize: 64, knownTiles: 38, separators: 2)
         XCTAssertEqual(metrics.spacing, 62.89, accuracy: 0.1)

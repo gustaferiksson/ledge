@@ -9,7 +9,7 @@ final class DockTile: NSObject {
     @ObservationIgnored private let panel = OverlayPanel(level: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1))
     @ObservationIgnored private var followTask: Task<Void, Never>?
     @ObservationIgnored private var shownFrame = CGRect.zero
-    fileprivate private(set) var isMoving = false
+    private(set) var draggedStart: CGFloat?
 
     init(shelf: Shelf, onClick: @escaping (CGRect, Dock) -> Void) {
         super.init()
@@ -46,9 +46,14 @@ final class DockTile: NSObject {
         while !Task.isCancelled {
             let current = Dock.current()
             let mouse = NSEvent.mouseLocation
-            if DockGap.index == nil { AppSettings.shared.showInDock = false }
-            if !isMoving {
-                if let current, current.isVisible, let frame = Self.frame(in: current) {
+            let tilesBefore = DockGap.tilesBefore
+            if tilesBefore == nil { AppSettings.shared.showInDock = false }
+            // A right-click during a drag swallows the mouse-up.
+            if NSEvent.pressedMouseButtons & 1 == 0 { endMove() }
+            if draggedStart == nil {
+                if let current, current.isVisible, let tilesBefore {
+                    let metrics = current.metrics
+                    let frame = current.rect(from: metrics.padding + metrics.spacing * tilesBefore, length: metrics.spacing * DockGap.length)
                     if frame != shownFrame || !isShown { show(in: current, at: frame) }
                 } else if isShown {
                     hide()
@@ -84,22 +89,19 @@ final class DockTile: NSObject {
     }
 
     private func move(by distance: CGSize) {
-        guard let dock, let frame = Self.frame(in: dock) else { return }
-        isMoving = true
-        let moved = dock.edge == .bottom ? frame.offsetBy(dx: distance.width, dy: 0) : frame.offsetBy(dx: 0, dy: distance.height)
-        let start = min(max(dock.start(of: moved), 0), max(dock.frame.width, dock.frame.height) - dock.metrics.spacing * DockGap.length)
-        panel.setFrame(dock.rect(from: start, length: dock.metrics.spacing * DockGap.length), display: true)
+        guard let dock else { return }
+        let length = dock.metrics.spacing * DockGap.length
+        let start = dock.edge == .bottom ? shownFrame.minX - dock.frame.minX + distance.width : dock.frame.maxY - shownFrame.maxY - distance.height
+        let draggedStart = min(max(start, 0), max(dock.frame.width, dock.frame.height) - length)
+        self.draggedStart = draggedStart
+        panel.setFrame(dock.rect(from: draggedStart, length: length), display: true)
     }
 
     private func endMove() {
-        isMoving = false
+        guard let dock, let start = draggedStart else { return }
+        draggedStart = nil
         shownFrame = .zero
-        guard let dock else { return }
-        DockGap.move(to: dock.metrics.tiles(before: dock.start(of: panel.frame)))
-    }
-
-    private static func frame(in dock: Dock) -> CGRect? {
-        DockGap.tilesBefore.map { dock.rect(from: dock.metrics.start(after: $0), length: dock.metrics.spacing * DockGap.length) }
+        DockGap.move(to: (start - dock.metrics.padding) / dock.metrics.spacing)
     }
 }
 
@@ -135,7 +137,7 @@ private struct DockTileView: View {
                     }
                 }
             }
-            .glassEffect(tile.isMoving ? .regular : .identity, in: zone)
+            .glassEffect(tile.draggedStart != nil ? .regular : .identity, in: zone)
             .padding(isBottom ? .vertical : .horizontal, thickness * 0.14)
             .padding(isBottom ? .horizontal : .vertical, thickness * 0.05)
             .padding(isBottom ? .bottom : tile.dock?.edge == .left ? .leading : .trailing, Dock.screenGap)

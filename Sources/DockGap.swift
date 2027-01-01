@@ -1,72 +1,71 @@
 import AppKit
 
-// The Dock only has square tiles, and strips anything that would mark a spacer as Ledge's when it saves. Its tile types
-// survive, so the gap is a combination nobody makes by accident.
+// The Dock drops labels and custom keys from spacers when it saves, so only this sequence of types identifies the gap.
 @MainActor
 enum DockGap {
     static let length: CGFloat = 2
     private static let types = ["small-spacer-tile", "spacer-tile", "small-spacer-tile"]
-    private static let key = "persistent-apps"
+    private static let spacers: [[String: Any]] = types.map { ["tile-type": $0, "tile-data": [String: Any]()] }
     private static let dock = UserDefaults(suiteName: "com.apple.dock")
 
-    static var index: Int? {
-        let all = tiles.map(type(of:))
-        return all.indices.first { all[$0...].starts(with: types) }
+    private static var tiles: [[String: Any]]? { dock?.array(forKey: "persistent-apps") as? [[String: Any]] }
+
+    static var tilesBefore: CGFloat? {
+        guard let tiles, let gap = gap(in: tiles) else { return nil }
+        return length(of: tiles[..<gap.lowerBound])
     }
 
-    static var tilesBefore: CGFloat? { index.map { tilesBefore($0, in: tiles) } }
-
     static func add() {
-        guard index == nil, dock?.array(forKey: key) != nil else { return }
-        save(tiles + gap)
+        guard let tiles, gap(in: tiles) == nil else { return }
+        save(tiles + spacers)
     }
 
     static func remove() {
-        guard index != nil else { return }
-        save(tilesWithoutGap)
+        guard var tiles, let gap = gap(in: tiles) else { return }
+        tiles.removeSubrange(gap)
+        save(tiles)
     }
 
     static func move(to start: CGFloat) {
-        let others = tilesWithoutGap
-        let starts = (0...others.count).map { tilesBefore($0, in: others) }
-        guard let target = starts.indices.min(by: { abs(starts[$0] - start) < abs(starts[$1] - start) }), index != nil, target != index else { return }
-        save(others[..<target] + gap + others[target...])
+        guard var tiles, let gap = gap(in: tiles) else { return }
+        tiles.removeSubrange(gap)
+        let starts = (0...tiles.count).map { length(of: tiles[..<$0]) }
+        guard let target = starts.indices.min(by: { abs(starts[$0] - start) < abs(starts[$1] - start) }), target != gap.lowerBound else { return }
+        tiles.insert(contentsOf: spacers, at: target)
+        save(tiles)
     }
 
-    static func metrics(length: CGFloat) -> DockMetrics {
-        let pinned = Set(tiles.compactMap { (($0 as? [String: Any])?["tile-data"] as? [String: Any])?["bundle-identifier"] as? String } + ["com.apple.finder"])
-        let unpinned = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !pinned.contains($0.bundleIdentifier ?? "") }.count
-        let hasRecents = dock?.object(forKey: "show-recents") as? Bool ?? true && (unpinned > 0 || dock?.array(forKey: "recent-apps")?.isEmpty == false)
+    static func metrics(length dockLength: CGFloat) -> DockMetrics {
+        let tiles = tiles ?? []
+        let showsRecents = dock?.object(forKey: "show-recents") as? Bool ?? true
+        let recents = showsRecents ? dock?.array(forKey: "recent-apps") as? [[String: Any]] ?? [] : []
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.bundleIdentifier)
+        let unpinned = Set(running + bundleIDs(of: recents)).subtracting(bundleIDs(of: tiles) + ["com.apple.finder"]).count
         let trashAndOthers = 1 + (dock?.array(forKey: "persistent-others")?.count ?? 0)
         return DockMetrics(
-            length: length,
+            length: dockLength,
             tileSize: dock?.object(forKey: "tilesize") as? CGFloat ?? 64,
-            knownTiles: tilesBefore(tiles.count, in: tiles) + CGFloat(unpinned + trashAndOthers),
-            separators: hasRecents ? 2 : 1
+            knownTiles: length(of: tiles[...]) + CGFloat(unpinned + trashAndOthers),
+            separators: showsRecents && unpinned > 0 ? 2 : 1
         )
     }
 
-    private static var tiles: [Any] { dock?.array(forKey: key) ?? [] }
-
-    private static var gap: [Any] { types.map { ["tile-type": $0, "tile-data": [String: Any]()] as [String: Any] } }
-
-    private static var tilesWithoutGap: [Any] {
-        var tiles = tiles
-        if let index { tiles.removeSubrange(index..<index + types.count) }
-        return tiles
-    }
-
-    private static func type(of tile: Any) -> String? {
-        (tile as? [String: Any])?["tile-type"] as? String
+    private static func gap(in tiles: [[String: Any]]) -> Range<Int>? {
+        let all = tiles.map { $0["tile-type"] as? String }
+        return all.indices.first { all[$0...].starts(with: types) }.map { $0..<$0 + types.count }
     }
 
     // Finder always comes first and isn't in the list.
-    private static func tilesBefore(_ index: Int, in tiles: [Any]) -> CGFloat {
-        tiles[..<index].reduce(1) { $0 + (type(of: $1) == "small-spacer-tile" ? 0.5 : 1) }
+    private static func length(of tiles: ArraySlice<[String: Any]>) -> CGFloat {
+        tiles.reduce(1) { $0 + ($1["tile-type"] as? String == "small-spacer-tile" ? 0.5 : 1) }
     }
 
-    private static func save(_ tiles: [Any]) {
-        dock?.set(tiles, forKey: key)
+    private static func bundleIDs(of tiles: [[String: Any]]) -> [String] {
+        tiles.compactMap { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String }
+    }
+
+    private static func save(_ tiles: [[String: Any]]) {
+        dock?.set(tiles, forKey: "persistent-apps")
         dock?.synchronize()
         // The Dock reads its tiles only when it starts, and launchd starts it again.
         guard let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }

@@ -25,10 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { [ledges] in
             for await isOn in Observations({ AppSettings.shared.showInDock }) { ledges.showDockTile(isOn) }
         }
+        offerDropZoneInDock()
         guard !UserDefaults.standard.bool(forKey: "hasLaunched") else { return }
 
         UserDefaults.standard.set(true, forKey: "hasLaunched")
-        offerDropZoneInDock()
         ledges.openAtMouse()
     }
 
@@ -53,7 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func offerDropZoneInDock() {
-        guard !AppSettings.shared.showInDock else { return }
+        guard !AppSettings.shared.showInDock, !UserDefaults.standard.bool(forKey: "hasOfferedDock") else { return }
+        UserDefaults.standard.set(true, forKey: "hasOfferedDock")
         let alert = NSAlert()
         alert.messageText = "Add a drop zone to the Dock?"
         alert.informativeText = "It takes the space of two icons, and you can drag it where you want it. The Dock restarts to make room."

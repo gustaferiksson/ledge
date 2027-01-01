@@ -58,10 +58,6 @@ struct Dock: Equatable {
         }
     }
 
-    func start(of rect: CGRect) -> CGFloat {
-        edge == .bottom ? rect.minX - frame.minX : frame.maxY - rect.maxY
-    }
-
     private static var isWindowOnScreen: Bool {
         let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         return windows.contains {
