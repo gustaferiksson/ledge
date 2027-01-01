@@ -4,9 +4,9 @@ import SwiftUI
 final class DropView: NSView {
     static let acceptedTypes = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) } + [.fileURL]
 
-    var acceptsDrops: () -> Bool = { true }
     var onTargeted: (Bool) -> Void = { _ in }
     var onHover: () -> Void = {}
+    var onDrop: () -> Void = {}
     private let shelf: Shelf
 
     init(shelf: Shelf, content: some View) {
@@ -30,7 +30,7 @@ final class DropView: NSView {
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingSource == nil, acceptsDrops() else { return [] }
+        guard sender.draggingSource == nil else { return [] }
         onTargeted(true)
         return .copy
     }
@@ -47,6 +47,7 @@ final class DropView: NSView {
         let urls = items.compactMap { $0 as? URL }
         if !promises.isEmpty { shelf.receive(promises) }
         if !urls.isEmpty { Task { [shelf] in await shelf.copyIn(urls) } }
+        if !items.isEmpty { onDrop() }
         return !items.isEmpty
     }
 }

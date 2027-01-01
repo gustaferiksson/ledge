@@ -16,14 +16,11 @@ final class AppSettings {
 
     @ObservationIgnored private let store: UserDefaults
 
-    var showAtTop: Bool { didSet { store.set(showAtTop, forKey: "showAtTop") } }
-    var showInDock = DockZone.isInDock
     var daysUntilTrash: Int { didSet { store.set(daysUntilTrash, forKey: "daysUntilTrash") } }
 
     init(store: UserDefaults) {
-        store.register(defaults: ["showAtTop": true, "daysUntilTrash": 7])
+        store.register(defaults: ["daysUntilTrash": 7])
         self.store = store
-        showAtTop = store.bool(forKey: "showAtTop")
         daysUntilTrash = store.integer(forKey: "daysUntilTrash")
     }
 }
