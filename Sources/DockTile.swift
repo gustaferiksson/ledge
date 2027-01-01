@@ -3,14 +3,13 @@ import SwiftUI
 
 @MainActor @Observable
 final class DockTile: NSObject {
-    private static let widthInIcons: CGFloat = 2
-    private static let gap: CGFloat = 8
-
     private(set) var dock: Dock?
     private(set) var isShown = false
     private(set) var isTargeted = false
     @ObservationIgnored private let panel = OverlayPanel(level: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1))
     @ObservationIgnored private var followTask: Task<Void, Never>?
+    @ObservationIgnored private var shownFrame = CGRect.zero
+    private(set) var draggedStart: CGFloat?
 
     init(shelf: Shelf, onClick: @escaping (CGRect, Dock) -> Void) {
         super.init()
@@ -20,8 +19,12 @@ final class DockTile: NSObject {
             guard let self, let dock else { return }
             onClick(panel.frame, dock)
         }
+        content.onMove = { [weak self] in self?.move(by: $0) }
+        content.onMoveEnd = { [weak self] in self?.endMove() }
         let menu = NSMenu()
         menu.addItem(withTitle: "Ledge Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Remove from Dock", action: #selector(removeFromDock), keyEquivalent: "").target = self
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Ledge", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
         content.menu = menu
         panel.contentView = content
@@ -43,11 +46,18 @@ final class DockTile: NSObject {
         while !Task.isCancelled {
             let current = Dock.current()
             let mouse = NSEvent.mouseLocation
-            if let current, current.isVisible {
-                let frame = Self.frame(beside: current)
-                if frame != panel.frame || !isShown { show(in: current, at: frame) }
-            } else if isShown, !panel.frame.contains(mouse) {
-                hide()
+            let tilesBefore = DockGap.tilesBefore
+            if tilesBefore == nil { AppSettings.shared.showInDock = false }
+            // A right-click during a drag swallows the mouse-up.
+            if NSEvent.pressedMouseButtons & 1 == 0 { endMove() }
+            if draggedStart == nil {
+                if let current, current.isVisible, let tilesBefore {
+                    let metrics = current.metrics
+                    let frame = current.rect(from: metrics.padding + metrics.spacing * tilesBefore, length: metrics.spacing * DockGap.length)
+                    if frame != shownFrame || !isShown { show(in: current, at: frame) }
+                } else if isShown {
+                    hide()
+                }
             }
             let isNear = current?.frame.insetBy(dx: -400, dy: -200).contains(mouse) ?? false
             try? await Task.sleep(for: .milliseconds(isNear ? 50 : 500), tolerance: .milliseconds(isNear ? 10 : 200))
@@ -56,6 +66,7 @@ final class DockTile: NSObject {
 
     private func show(in dock: Dock, at frame: CGRect) {
         self.dock = dock
+        shownFrame = frame
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
         withAnimation(.easeOut(duration: 0.2)) { isShown = true }
@@ -73,20 +84,24 @@ final class DockTile: NSObject {
         showSettingsWindow()
     }
 
-    private static func frame(beside dock: Dock) -> CGRect {
-        let screen = dock.screen.frame
-        let thickness = min(dock.frame.width, dock.frame.height) - Dock.screenGap
-        let length = thickness * 0.8 * widthInIcons + thickness * 0.2
-        let isBottom = dock.edge == .bottom
-        let hasRoom = isBottom ? dock.frame.maxX + length + gap * 2 <= screen.maxX : dock.frame.minY - length - gap * 2 >= screen.minY
-        let inset = hasRoom ? 0 : thickness + gap
-        let depth = thickness + Dock.screenGap
-        let frame = switch dock.edge {
-        case .bottom: CGRect(x: hasRoom ? dock.frame.maxX + gap : screen.maxX - gap - length, y: screen.minY + inset, width: length, height: depth)
-        case .left: CGRect(x: screen.minX + inset, y: hasRoom ? dock.frame.minY - gap - length : screen.minY + gap, width: depth, height: length)
-        case .right: CGRect(x: screen.maxX - inset - depth, y: hasRoom ? dock.frame.minY - gap - length : screen.minY + gap, width: depth, height: length)
-        }
-        return frame.integral
+    @objc private func removeFromDock() {
+        AppSettings.shared.showInDock = false
+    }
+
+    private func move(by distance: CGSize) {
+        guard let dock else { return }
+        let length = dock.metrics.spacing * DockGap.length
+        let start = dock.edge == .bottom ? shownFrame.minX - dock.frame.minX + distance.width : dock.frame.maxY - shownFrame.maxY - distance.height
+        let draggedStart = min(max(start, 0), max(dock.frame.width, dock.frame.height) - length)
+        self.draggedStart = draggedStart
+        panel.setFrame(dock.rect(from: draggedStart, length: length), display: true)
+    }
+
+    private func endMove() {
+        guard let dock, let start = draggedStart else { return }
+        draggedStart = nil
+        shownFrame = .zero
+        DockGap.move(to: (start - dock.metrics.padding) / dock.metrics.spacing)
     }
 }
 
@@ -96,9 +111,9 @@ private struct DockTileView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let thickness = max(0, min(geometry.size.width, geometry.size.height) - Dock.screenGap)
             let isBottom = tile.dock?.edge == .bottom
-            let zone = RoundedRectangle(cornerRadius: thickness * 0.21)
+            let thickness = max(0, (isBottom ? geometry.size.height : geometry.size.width) - Dock.screenGap)
+            let zone = RoundedRectangle(cornerRadius: thickness * 0.17)
             ZStack {
                 zone.fill(.primary.opacity(tile.isTargeted ? 0.25 : 0))
                 zone.strokeBorder(.primary.opacity(tile.isTargeted ? 0.9 : 0.45), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
@@ -115,17 +130,18 @@ private struct DockTileView: View {
                 } else {
                     let layout = isBottom ? AnyLayout(HStackLayout(spacing: thickness * 0.12)) : AnyLayout(VStackLayout(spacing: thickness * 0.08))
                     layout {
-                        FileFan(files: shelf.files, size: thickness * 0.5)
+                        FileFan(files: shelf.files, size: thickness * (isBottom ? 0.5 : 0.4))
                         Text("\(shelf.files.count)")
                             .font(.system(size: thickness * 0.2, weight: .semibold))
                             .monospacedDigit()
                     }
                 }
             }
-            .padding(thickness * 0.11)
-            .glassEffect(.regular, in: .rect(cornerRadius: thickness * 0.32))
+            .glassEffect(tile.draggedStart != nil ? .regular : .identity, in: zone)
+            .padding(isBottom ? .vertical : .horizontal, thickness * 0.14)
+            .padding(isBottom ? .horizontal : .vertical, thickness * 0.05)
             .padding(isBottom ? .bottom : tile.dock?.edge == .left ? .leading : .trailing, Dock.screenGap)
-            // Fully clear pixels would let a drop at the very edge of the screen through to the desktop.
+            // Fully clear pixels would let clicks and drops through to the Dock.
             .background(.black.opacity(0.02))
             .offset(offset(hiddenBy: thickness + Dock.screenGap))
         }
